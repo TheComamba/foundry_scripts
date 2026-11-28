@@ -11,6 +11,9 @@ cd "$(git rev-parse --show-toplevel)"
 
 FOUNDRY_SCRIPTS_DIR="$(dirname "$(readlink -f "$0")")"
 
+# Run Prettier on the pinned Node.js version
+. "$FOUNDRY_SCRIPTS_DIR/activate_project_node.sh"
+
 if [ ! -x node_modules/.bin/prettier ]; then
     echo "Prettier is not installed. Run foundry_scripts/setup.sh (or npm ci)." >&2
     exit 1

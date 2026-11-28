@@ -11,6 +11,9 @@ cd "$(git rev-parse --show-toplevel)"
 
 FOUNDRY_SCRIPTS_DIR="$(dirname "$(readlink -f "$0")")"
 
+# Run ESLint on the pinned Node.js version (it needs a newer one than many shells default to)
+. "$FOUNDRY_SCRIPTS_DIR/activate_project_node.sh"
+
 if [ ! -x node_modules/.bin/eslint ]; then
     echo "ESLint is not installed. Run foundry_scripts/setup.sh (or npm ci)." >&2
     exit 1
