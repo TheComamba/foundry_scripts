@@ -50,14 +50,12 @@ fi
 # Configure the Foundry installation via FOUNDRY_LOCAL_INSTALLATION_PATH (environment or .env in the repo root).
 PINS="$(node "$FOUNDRY_SCRIPTS_DIR/foundry_pins.mjs" packages "$PWD")"
 
-EXCLUDES=()
 PROD_PINS=()
 DEV_PINS=()
 OPTIONAL_PINS=()
 while read -r FIELD NAME VERSION; do
     [ -z "$NAME" ] && continue
     echo "Pinning $NAME to $VERSION (shipped with Foundry)"
-    EXCLUDES+=("!$NAME")
     case "$FIELD" in
         dependencies) PROD_PINS+=("$NAME@$VERSION") ;;
         devDependencies) DEV_PINS+=("$NAME@$VERSION") ;;
@@ -65,19 +63,24 @@ while read -r FIELD NAME VERSION; do
     esac
 done <<< "$PINS"
 
-# Update all other npm packages
-pnpm update "${EXCLUDES[@]}"
+# Update npm packages within their semver ranges (respects min-release-age from .npmrc).
+# Packages shipped with Foundry are pinned to exact versions, so this leaves them alone once
+# pinned; the pins below are (re)applied afterwards in any case.
+npm update --save
 
 # Apply the pins
 if [ ${#PROD_PINS[@]} -gt 0 ]; then
-    pnpm add --save-exact --save-prod "${PROD_PINS[@]}"
+    npm install --save-exact --save-prod "${PROD_PINS[@]}"
 fi
 if [ ${#DEV_PINS[@]} -gt 0 ]; then
-    pnpm add --save-exact --save-dev "${DEV_PINS[@]}"
+    npm install --save-exact --save-dev "${DEV_PINS[@]}"
 fi
 if [ ${#OPTIONAL_PINS[@]} -gt 0 ]; then
-    pnpm add --save-exact --save-optional "${OPTIONAL_PINS[@]}"
+    npm install --save-exact --save-optional "${OPTIONAL_PINS[@]}"
 fi
+
+# List available updates outside the semver ranges (e.g. majors) for a deliberate decision
+npm outdated || true
 
 # Update git submodule (this is the last step, in order not to interfere with the script that is currently being executed.)
 git submodule update --remote

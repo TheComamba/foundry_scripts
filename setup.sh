@@ -5,9 +5,13 @@ set -e
 # Change to git root directory
 cd "$(git rev-parse --show-toplevel)"
 
-# Create symbolic links for .npmrc and pnpm-workspace.yaml
+# Create symbolic link for .npmrc
 ln -sf foundry_scripts/.npmrc .npmrc
-ln -sf foundry_scripts/pnpm-workspace.yaml pnpm-workspace.yaml
+
+# Remove leftovers from pnpm (the symlinked pnpm-workspace.yaml no longer exists)
+if [ -L pnpm-workspace.yaml ]; then
+    rm pnpm-workspace.yaml
+fi
 
 if ! command -v curl &> /dev/null; then
     echo "curl is not installed. Installing..."
@@ -22,11 +26,15 @@ if ! command -v nvm &> /dev/null; then
     [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
 fi
 
-# Install and activate the Node.js version Foundry requires, and pnpm for it
+# Install and activate the Node.js version Foundry requires, and check its npm
 . foundry_scripts/use_foundry_node.sh
 
 echo "Ensuring dependencies..."
-pnpm install
+if [ -f package-lock.json ]; then
+    npm ci
+else
+    npm install
+fi
 
 echo Setup finished. You probably need to call
 echo . ~/.bashrc
