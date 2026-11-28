@@ -36,6 +36,35 @@ else
     npm install
 fi
 
+# Code quality tooling (used by format.sh and lint.sh)
+ln -sf foundry_scripts/.prettierrc.json .prettierrc.json
+if [ ! -e eslint.config.mjs ]; then
+    cat > eslint.config.mjs << 'EOF'
+import foundryConfig from "./foundry_scripts/eslint.config.mjs";
+
+export default [...foundryConfig];
+EOF
+fi
+
+has_dependency() {
+    node -e '
+        const pkg = require("./package.json");
+        const fields = ["dependencies", "devDependencies", "optionalDependencies"];
+        process.exit(fields.some((f) => pkg[f]?.[process.argv[1]]) ? 0 : 1);
+    ' "$1"
+}
+# Prettier recommends an exact version, as formatting may change between releases.
+if ! has_dependency prettier; then
+    npm install --save-dev --save-exact prettier
+fi
+MISSING_LINT_PACKAGES=()
+for PACKAGE in eslint @eslint/js globals; do
+    has_dependency "$PACKAGE" || MISSING_LINT_PACKAGES+=("$PACKAGE")
+done
+if [ ${#MISSING_LINT_PACKAGES[@]} -gt 0 ]; then
+    npm install --save-dev "${MISSING_LINT_PACKAGES[@]}"
+fi
+
 echo Setup finished. You probably need to call
 echo . ~/.bashrc
 echo to refresh your current terminal.
