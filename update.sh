@@ -43,11 +43,41 @@ if ! command -v nvm >/dev/null 2>&1; then
     exit 1
 fi
 
-# Use latest node (install if missing)
-nvm use node || nvm install node
+# Use the Node.js version Foundry requires (pinned in .nvmrc)
+. "$(dirname "$(readlink -f "$0")")/use_foundry_node.sh"
 
-# Update npm packages
-pnpm update
+# Determine packages that are shipped with Foundry and pin them to Foundry's versions.
+# Configure the Foundry installation via FOUNDRY_LOCAL_INSTALLATION_PATH (environment or .env in the repo root).
+PINS="$(node "$FOUNDRY_SCRIPTS_DIR/foundry_pins.mjs" packages "$PWD")"
+
+EXCLUDES=()
+PROD_PINS=()
+DEV_PINS=()
+OPTIONAL_PINS=()
+while read -r FIELD NAME VERSION; do
+    [ -z "$NAME" ] && continue
+    echo "Pinning $NAME to $VERSION (shipped with Foundry)"
+    EXCLUDES+=("!$NAME")
+    case "$FIELD" in
+        dependencies) PROD_PINS+=("$NAME@$VERSION") ;;
+        devDependencies) DEV_PINS+=("$NAME@$VERSION") ;;
+        optionalDependencies) OPTIONAL_PINS+=("$NAME@$VERSION") ;;
+    esac
+done <<< "$PINS"
+
+# Update all other npm packages
+pnpm update "${EXCLUDES[@]}"
+
+# Apply the pins
+if [ ${#PROD_PINS[@]} -gt 0 ]; then
+    pnpm add --save-exact --save-prod "${PROD_PINS[@]}"
+fi
+if [ ${#DEV_PINS[@]} -gt 0 ]; then
+    pnpm add --save-exact --save-dev "${DEV_PINS[@]}"
+fi
+if [ ${#OPTIONAL_PINS[@]} -gt 0 ]; then
+    pnpm add --save-exact --save-optional "${OPTIONAL_PINS[@]}"
+fi
 
 # Update git submodule (this is the last step, in order not to interfere with the script that is currently being executed.)
 git submodule update --remote
