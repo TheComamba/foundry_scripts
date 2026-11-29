@@ -59,8 +59,10 @@ done
 # Loop through all files in the src folder but not in the src/lang folder
 for KEY in $EN_KEYS; do
   KEY_FOUND=false
+  # Keys may also be built dynamically, e.g. `unkenny.models.tier.${tier}`.
+  KEY_PREFIX="${KEY%.*}."
   while IFS= read -r FILE; do
-	if grep -Fq "$KEY" "$FILE"; then
+	if grep -Fq -e "$KEY" -e "${KEY_PREFIX}\${" "$FILE"; then
 	  KEY_FOUND=true
 	  break
 	fi
@@ -76,20 +78,21 @@ done
 while IFS= read -r FILE; do
   if [[ "$FILE" != src/lang/* && -f "$FILE" ]]; then
     # Check for localize(<key>)
-    grep -oP 'localize\(\"\K[^\")]+' "$FILE" | while read -r KEY; do
+    # (Process substitution instead of a pipe, so RETURN_CODE is not set in a subshell.)
+    while read -r KEY; do
       if ! key_exists_in_en "$KEY"; then
         echo "Key $KEY in $FILE not found in en.json"
         RETURN_CODE=1
       fi
-    done
-    
+    done < <(grep -oP 'localize\(\"\K[^\")]+' "$FILE")
+
     # Check for {{localize <key>}}
-    grep -oP '{{localize \"\K[^}\"]+' "$FILE" | while read -r KEY; do
+    while read -r KEY; do
       if ! key_exists_in_en "$KEY"; then
         echo "Key $KEY in $FILE not found in en.json"
         RETURN_CODE=1
       fi
-    done
+    done < <(grep -oP '{{localize \"\K[^}\"]+' "$FILE")
   fi
 done < <(find src -type f ! -path "src/lang/*")
 
