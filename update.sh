@@ -1,6 +1,34 @@
 #!/bin/bash
+#
+# Usage: foundry_scripts/update.sh [--majors]
+#
+# Updates the npm dependencies within their semver ranges, pins the packages shipped with
+# Foundry to Foundry's versions and updates the git submodules. All npm updates respect the
+# min-release-age cooldown from .npmrc.
+#
+# Options:
+#   --majors  Additionally update every direct dependency (dependencies, devDependencies,
+#             optionalDependencies) to the newest version old enough for min-release-age,
+#             even across major versions. Packages shipped with Foundry are never touched by
+#             this. Exact versions stay exact, ^/~ ranges keep their prefix; dependencies with
+#             other specifiers (complex ranges, tags, git/file URLs, ...) are skipped.
 
 set -e
+
+MAJORS=false
+for ARG in "$@"; do
+    case "$ARG" in
+        --majors) MAJORS=true ;;
+        -h|--help)
+            sed -n '2,/^$/s/^# \{0,1\}//p' "$0"
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $ARG (usage: $0 [--majors])" >&2
+            exit 1
+            ;;
+    esac
+done
 
 # Change to git root directory
 cd "$(git rev-parse --show-toplevel)"
@@ -53,9 +81,11 @@ PINS="$(node "$FOUNDRY_SCRIPTS_DIR/foundry_pins.mjs" packages "$PWD")"
 PROD_PINS=()
 DEV_PINS=()
 OPTIONAL_PINS=()
+PINNED_NAMES=()
 while read -r FIELD NAME VERSION; do
     [ -z "$NAME" ] && continue
     echo "Pinning $NAME to $VERSION (shipped with Foundry)"
+    PINNED_NAMES+=("$NAME")
     case "$FIELD" in
         dependencies) PROD_PINS+=("$NAME@$VERSION") ;;
         devDependencies) DEV_PINS+=("$NAME@$VERSION") ;;
@@ -67,6 +97,38 @@ done <<< "$PINS"
 # Packages shipped with Foundry are pinned to exact versions, so this leaves them alone once
 # pinned; the pins below are (re)applied afterwards in any case.
 npm update --save
+
+if [ "$MAJORS" = true ]; then
+    # Update beyond the semver ranges. npm outdated honours min-release-age (npm view does not),
+    # so its "latest" is the newest version that is old enough; it is installed as an exact
+    # version, saved in the dependency's current specifier style. Packages are installed in
+    # batches per dependency field and specifier style, so that interdependent packages (e.g.
+    # eslint and @eslint/js) can move to a new major together.
+    OUTDATED_JSON="$(npm outdated --json || true)"
+    MAJOR_UPDATES="$(node "$FOUNDRY_SCRIPTS_DIR/list_major_updates.mjs" "$PWD" "${PINNED_NAMES[@]}" <<< "$OUTDATED_JSON")"
+    declare -A MAJOR_BATCHES=()
+    while read -r FIELD STYLE NAME VERSION; do
+        [ -z "$NAME" ] && continue
+        echo "Updating $NAME to $VERSION (--majors)"
+        MAJOR_BATCHES["$FIELD $STYLE"]+=" $NAME@$VERSION"
+    done <<< "$MAJOR_UPDATES"
+    for BATCH in "${!MAJOR_BATCHES[@]}"; do
+        read -r FIELD STYLE <<< "$BATCH"
+        case "$FIELD" in
+            dependencies) SAVE_FIELD=--save-prod ;;
+            devDependencies) SAVE_FIELD=--save-dev ;;
+            optionalDependencies) SAVE_FIELD=--save-optional ;;
+        esac
+        case "$STYLE" in
+            exact) SAVE_STYLE=--save-exact ;;
+            caret) SAVE_STYLE=--save-prefix=^ ;;
+            tilde) SAVE_STYLE=--save-prefix=~ ;;
+        esac
+        # Package specs never contain whitespace, so word splitting is intended here.
+        # shellcheck disable=SC2086
+        npm install "$SAVE_FIELD" "$SAVE_STYLE" ${MAJOR_BATCHES[$BATCH]}
+    done
+fi
 
 # Apply the pins
 if [ ${#PROD_PINS[@]} -gt 0 ]; then
