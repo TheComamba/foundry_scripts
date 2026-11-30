@@ -27,6 +27,10 @@ export const foundryGlobals = Object.fromEntries(
         "Hooks",
         "ui",
         "canvas",
+        // v14 globals from client/client.mjs: ForcedDeletion, ForcedReplacement.create, i18n.localize
+        "_del",
+        "_replace",
+        "_loc",
         // Bundled libraries
         "$",
         "jQuery",
