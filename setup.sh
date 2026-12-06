@@ -25,7 +25,8 @@ if ! . foundry_scripts/load_nvm.sh; then
     echo "Installing nvm into $NVM_DIR..."
     # The installer refuses an NVM_DIR (exported by load_nvm.sh) that does not exist yet.
     mkdir -p "$NVM_DIR"
-    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.38.0/install.sh | bash
+    # Pinned to an exact release; bump by hand (https://github.com/nvm-sh/nvm/releases).
+    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash
     # shellcheck source=/dev/null
     . "$NVM_DIR/nvm.sh"
 fi
