@@ -1,8 +1,11 @@
 import argparse
+import datetime
 import json
 from dotenv import load_dotenv # type: ignore
 import os
+import re
 import requests
+import subprocess
 import time
 
 foundry_api_endpoint = "https://api.foundryvtt.com/_api/packages/release_version/"
@@ -66,6 +69,43 @@ def check_to_be_on_main_branch():
     if branch != "main":
         raise ValueError("You need to be on the main branch to release a new version")
 
+def release_notes_path(version):
+    return f"release_notes/{version}.md"
+
+def dated_release_notes_header(version):
+    today = datetime.date.today().isoformat()
+    return f"# {version} ({today})"
+
+def check_release_notes_header(version):
+    path = release_notes_path(version)
+    if not os.path.isfile(path):
+        raise ValueError(f"Release notes {path} do not exist")
+    with open(path, 'r') as file:
+        first_line = file.readline().rstrip("\n")
+    if re.fullmatch(rf"# {re.escape(version)} \(\d{{4}}-\d{{2}}-\d{{2}}\)", first_line):
+        return False
+    if first_line.strip() != f"# {version}":
+        raise ValueError(f"Unexpected first line in {path}: '{first_line}'. Expected '# {version}'.")
+    return True
+
+def add_date_to_release_notes(version):
+    path = release_notes_path(version)
+    header = dated_release_notes_header(version)
+    if not check_release_notes_header(version):
+        print(f"{path} already contains a date.")
+        return
+    if args.dry_run:
+        print(f"Would set the header of {path} to '{header}'.")
+        return
+    with open(path, 'r') as file:
+        lines = file.readlines()
+    lines[0] = header + "\n"
+    with open(path, 'w') as file:
+        file.writelines(lines)
+    subprocess.run(["git", "add", path], check=True)
+    subprocess.run(["git", "commit", "-m", f"Releasing v{version}."], check=True)
+    subprocess.run(["git", "push"], check=True)
+
 def tag_with_version(version):
     os.system(f"git tag v{version}")
     os.system(f"git push origin v{version}")
@@ -93,6 +133,8 @@ data = get_data(manifest)
 
 if not args.dry_run:
     check_to_be_on_main_branch()
+add_date_to_release_notes(version)
+if not args.dry_run:
     tag_with_version(version)
     wait_for_url_to_exists(manifest_url(version))
     wait_for_url_to_exists(release_notes_url(version))
