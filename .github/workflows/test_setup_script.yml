@@ -1,0 +1,82 @@
+name: Test setup.sh
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testSetupScript:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Currently supported releases; update when one reaches end of life or a new one comes out.
+        container: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "debian:bookworm", "debian:trixie"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.container }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      # sudo, because setup.sh installs curl with sudo apt-get. libatomic1 is needed by the
+      # Node.js binaries and present on desktop systems, but missing in bare containers.
+      - name: Install prerequisites
+        run: |
+          apt-get update
+          apt-get install -y git sudo libatomic1
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # The scripts must be run from a consumer repository that has them at foundry_scripts/.
+      # The fake Foundry installation provides the Node.js version setup.sh pins.
+      - name: Build a minimal consumer repository
+        run: |
+          CONSUMER="$RUNNER_TEMP/consumer"
+          git init -q "$CONSUMER"
+          cp -r "$GITHUB_WORKSPACE" "$CONSUMER/foundry_scripts"
+          echo '{ "name": "consumer", "version": "0.0.0", "private": true }' > "$CONSUMER/package.json"
+          echo "CONSUMER=$CONSUMER" >> "$GITHUB_ENV"
+          echo "FOUNDRY_LOCAL_INSTALLATION_PATH=$CONSUMER/foundry_scripts/test/fixtures/foundry" >> "$GITHUB_ENV"
+
+      - name: Check that neither npm nor nvm is installed before setup
+        run: |
+          if command -v npm > /dev/null; then
+              echo "npm is already installed"
+              exit 1
+          fi
+          if [ -e "$HOME/.nvm" ]; then
+              echo "nvm is already installed"
+              exit 1
+          fi
+
+      # Setup and check need to be in the same shell: sourcing .bashrc in a later step does not
+      # work, because the default .bashrc returns early in a non-interactive shell.
+      - name: Run setup.sh and check the npm installation
+        run: |
+          cd "$CONSUMER"
+          # A failing setup.sh ends the step at once (set -e), so print the log in any case.
+          trap 'cat "$RUNNER_TEMP/first_run.log"' EXIT
+          . ./foundry_scripts/setup.sh > "$RUNNER_TEMP/first_run.log" 2>&1
+          command -v npm
+          # Makes sure the check of the second run looks for the right message.
+          grep -q "Installing nvm" "$RUNNER_TEMP/first_run.log"
+          NPM_VERSION="$(npm --version)"
+          if [ "$(printf '%s\n' 11.10.0 "$NPM_VERSION" | sort -V | head -n 1)" != 11.10.0 ]; then
+              echo "npm $NPM_VERSION is older than 11.10.0 and would ignore min-release-age"
+              exit 1
+          fi
+          echo "npm $NPM_VERSION"
+
+      # A new step is a new non-interactive shell, in which nvm is installed but not loaded.
+      - name: Run setup.sh again and check that it does not reinstall nvm
+        run: |
+          cd "$CONSUMER"
+          ./foundry_scripts/setup.sh 2>&1 | tee "$RUNNER_TEMP/second_run.log"
+          if grep -q "Installing nvm" "$RUNNER_TEMP/second_run.log"; then
+              echo "The second run of setup.sh reinstalled nvm"
+              exit 1
+          fi
