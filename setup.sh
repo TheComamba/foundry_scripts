@@ -19,11 +19,15 @@ if ! command -v curl &> /dev/null; then
     sudo apt-get install -y curl
 fi
 
-if ! command -v nvm &> /dev/null; then
-    echo "nvm is not installed. Installing..."
+# Load an installed nvm first: "command -v nvm" alone fails in a non-interactive shell even when
+# nvm is installed, so only install it if loading fails.
+if ! . foundry_scripts/load_nvm.sh; then
+    echo "Installing nvm into $NVM_DIR..."
+    # The installer refuses an NVM_DIR (exported by load_nvm.sh) that does not exist yet.
+    mkdir -p "$NVM_DIR"
     curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.38.0/install.sh | bash
-    export NVM_DIR="$HOME/.nvm"
-    [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+    # shellcheck source=/dev/null
+    . "$NVM_DIR/nvm.sh"
 fi
 
 # Install and activate the Node.js version Foundry requires, and check its npm
