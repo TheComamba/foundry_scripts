@@ -12,6 +12,8 @@ ln -sf foundry_scripts/.npmrc .npmrc
 if [ -L pnpm-workspace.yaml ]; then
     rm pnpm-workspace.yaml
 fi
+# npm cannot install over pnpm's node_modules layout
+. foundry_scripts/remove_pnpm_node_modules.sh
 
 if ! command -v curl &> /dev/null; then
     echo "curl is not installed. Installing..."

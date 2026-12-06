@@ -33,6 +33,9 @@ done
 # Change to git root directory
 cd "$(git rev-parse --show-toplevel)"
 
+# npm cannot install over a node_modules left over from pnpm
+. "$(dirname "$(readlink -f "$0")")/remove_pnpm_node_modules.sh"
+
 # Make nvm available in the shell (exits through set -e if it cannot be loaded)
 . "$(dirname "$(readlink -f "$0")")/load_nvm.sh"
 
